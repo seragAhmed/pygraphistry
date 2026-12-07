@@ -1,4 +1,5 @@
 from typing import Any, Union
+from weakref import WeakValueDictionary
 from graphistry.Plottable import Plottable
 from graphistry.util import hash_memoize, cache_coercion, WeakValueWrapper, setup_logger
 
@@ -38,7 +39,17 @@ def check_set_memoize(
         pass
 
     if memoize and (hashed is not None):
-        w = WeakValueWrapper(g)
-        cache_coercion(hashed, w)
+        w = cache_coercion(hashed, WeakValueWrapper(g))
+        w.v = g
         weakref[hashed] = w
     return False
+
+
+def forget_memoize(g: Plottable, cache: "WeakValueDictionary[str, WeakValueWrapper]") -> None:
+    """
+    Drop the entries of `cache` that check_set_memoize registered for g.
+    Call when the computation that was going to fill g did not finish, so a later run recomputes.
+    """
+    for hashed, w in list(cache.items()):
+        if w.v is g:
+            del cache[hashed]

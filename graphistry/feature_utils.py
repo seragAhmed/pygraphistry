@@ -36,7 +36,7 @@ from graphistry.utils.lazy_import import (
 from . import constants as config
 from .PlotterBase import WeakValueDictionary, Plottable
 from .util import setup_logger
-from .utils.plottable_memoize import check_set_memoize
+from .utils.plottable_memoize import check_set_memoize, forget_memoize
 from .ai_utils import infer_graph, infer_self_graph
 from graphistry.otel import otel_traced, otel_detail_enabled
 
@@ -1955,6 +1955,7 @@ class FeatureMixin(ComputeMixin):
     """
 
     _feature_memoize: WeakValueDictionary = WeakValueDictionary()
+    _feat_param_to_g: WeakValueDictionary
     _feature_params: dict = {}
 
     def __init__(self, *a, **kw):
@@ -2080,8 +2081,6 @@ class FeatureMixin(ComputeMixin):
 
             return fresh_res
 
-        X_resolved, y_resolved = normalize_X_y(X_resolved, y_resolved)
-
         keys_to_remove = ["X", "y", "remove_node_column"]
         nfkwargs = dict()
         for key, value in fkwargs.items():
@@ -2090,8 +2089,13 @@ class FeatureMixin(ComputeMixin):
 
         logger.debug("** Featurizing nodes")
         # ############################################################
-        encoder = FastEncoder(X_resolved, y_resolved, kind="nodes")
-        encoder.fit(**nfkwargs)
+        try:
+            X_resolved, y_resolved = normalize_X_y(X_resolved, y_resolved)
+            encoder = FastEncoder(X_resolved, y_resolved, kind="nodes")
+            encoder.fit(**nfkwargs)
+        except BaseException:
+            forget_memoize(res, self._feat_param_to_g)
+            raise
         # ###########################################################
 
         # if changing, also update fresh_res
@@ -2210,8 +2214,12 @@ class FeatureMixin(ComputeMixin):
         if verbose:
             logger.debug("** Featuring edges")
         ###############################################################
-        encoder = FastEncoder(X_resolved, y_resolved, kind="edges")
-        encoder.fit(src=res._source, dst=res._destination, **nfkwargs)
+        try:
+            encoder = FastEncoder(X_resolved, y_resolved, kind="edges")
+            encoder.fit(src=res._source, dst=res._destination, **nfkwargs)
+        except BaseException:
+            forget_memoize(res, self._feat_param_to_g)
+            raise
         ##############################################################
 
         # if editing, should also update fresh_res

@@ -22,7 +22,8 @@ from .feature_utils import (FeatureMixin,
 from graphistry.plugins_types.embed_types import XSymbolic, YSymbolic
 from .PlotterBase import Plottable, PlotterBase
 from .util import setup_logger
-from .utils.plottable_memoize import check_set_memoize
+from weakref import WeakValueDictionary
+from .utils.plottable_memoize import check_set_memoize, forget_memoize
 from graphistry.otel import otel_traced, otel_detail_enabled
 
 logger = setup_logger(__name__)
@@ -295,6 +296,8 @@ class UMAPMixin(MIXIN_BASE):
     """
     UMAP Mixin for automagic UMAPing
     """
+
+    _umap_param_to_g: WeakValueDictionary
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -690,14 +693,19 @@ class UMAPMixin(MIXIN_BASE):
             return fresh_res
 
         logger.debug('** Fitting UMAP')
-        res = res.umap_lazy_init(
-            res,
-            **rest,
-            umap_kwargs=umap_kwargs,
-            umap_fit_kwargs=umap_fit_kwargs,
-            umap_transform_kwargs=umap_transform_kwargs)
-        
-        emb = res._umap_fit_transform(X_, y_, umap_fit_kwargs, umap_transform_kwargs)
+        memoized_res = res
+        try:
+            res = res.umap_lazy_init(
+                res,
+                **rest,
+                umap_kwargs=umap_kwargs,
+                umap_fit_kwargs=umap_fit_kwargs,
+                umap_transform_kwargs=umap_transform_kwargs)
+
+            emb = res._umap_fit_transform(X_, y_, umap_fit_kwargs, umap_transform_kwargs)
+        except BaseException:
+            forget_memoize(memoized_res, self._umap_param_to_g)
+            raise
         res._xy = emb
         return res
 
