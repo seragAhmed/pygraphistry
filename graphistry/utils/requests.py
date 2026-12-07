@@ -1,5 +1,10 @@
 import json
+from contextlib import contextmanager
+from typing import Iterator
+
 import requests
+
+from graphistry.exceptions import ServerConnectionError
 
 from graphistry.util import setup_logger
 logger = setup_logger(__name__)
@@ -14,3 +19,14 @@ def log_requests_error(resp: requests.Response) -> None:
             logger.error("HTTP %s error - response content (JSON): %s", resp.status_code, json.dumps(error_content, indent=2))
         except json.JSONDecodeError:
             logger.error("HTTP %s error - response content (text): %s", resp.status_code, resp.text)
+
+
+@contextmanager
+def explain_connection_error(server: str) -> Iterator[None]:
+    """Re-raise a requests connection failure as ServerConnectionError, which names the server and what to check."""
+    try:
+        yield
+    except ServerConnectionError:
+        raise
+    except requests.exceptions.ConnectionError as e:
+        raise ServerConnectionError(server, e) from e
